@@ -1,0 +1,57 @@
+# =============================================================================
+# 构建上下文排除清单
+# =============================================================================
+# 目的有两个：
+#   1. 安全 —— 确保密钥永远进不了镜像层
+#   2. 效率 —— 不把无关文件送给 daemon，缩短构建上下文传输时间
+# =============================================================================
+
+# ---- 密钥（最重要的一条）----
+.env
+.env.*
+!.env.example
+
+# ---- 运行期产物 ----
+checkpoints.db
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# ---- Python 缓存 ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ---- 虚拟环境 ----
+.venv/
+venv/
+env/
+ENV/
+
+# ---- 版本控制与编辑器 ----
+.git/
+.gitignore
+.gitattributes
+.github/
+.vscode/
+.idea/
+*.swp
+*~
+
+# ---- 工具产物 ----
+.workbuddy/
+.cache/
+node_modules/
+dist/
+build/
+
+# ---- 系统文件 ----
+.DS_Store
+Thumbs.db
+desktop.ini

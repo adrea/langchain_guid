@@ -1,0 +1,76 @@
+# =============================================================================
+# LangChain 培训教程 · Docker 编排（默认配置）
+# =============================================================================
+# 快速开始：
+#   1. cp .env.example .env   并填入你的 DEEPSEEK_API_KEY（可选，缺失不影响启动）
+#   2. docker compose up --build
+#   3. 浏览器打开 http://localhost:8888/lab
+#
+# 说明：即使没有 .env 也能正常启动——此时模型调用不可用，但教程内容可正常阅读。
+#       密钥采用 ${VAR:-} 插值而非 env_file，正是为了避免「.env 不存在导致
+#       compose 直接报错」这一新手最常见的阻断点。
+# =============================================================================
+
+name: langchain-tutorial
+
+services:
+  tutorial:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # 海外构建可覆盖：PIP_INDEX_URL=https://pypi.org/simple docker compose build
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}
+    image: langchain-tutorial:latest
+    container_name: langchain-tutorial
+
+    # ---- 端口 -----------------------------------------------------------------
+    # 宿主端口可改（避免 8888 被占用）：JUPYTER_PORT=8890 docker compose up
+    # 注意：默认映射到所有网卡。仅本机使用时建议改为 "127.0.0.1:8888:8888"
+    ports:
+      - "${JUPYTER_PORT:-8888}:8888"
+
+    # ---- 运行时配置 -----------------------------------------------------------
+    # Compose 会自动读取同目录下的 .env 用于这里的变量插值。
+    # 未定义时回落到默认值，容器仍能启动。
+    environment:
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      # 想换模型时改这一行，无需重新构建镜像，例如 deepseek:deepseek-v4-pro
+      LC_MODEL: ${LC_MODEL:-deepseek:deepseek-flash}
+      # 设置后即启用访问鉴权；留空表示免密（仅限受信网络，详见 README 安全须知）
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:-}
+      # Notebook 回归执行时单个单元的超时秒数
+      NB_TIMEOUT: ${NB_TIMEOUT:-300}
+      TZ: ${TZ:-Asia/Shanghai}
+
+    # ---- 持久化 ---------------------------------------------------------------
+    # 默认不挂载：镜像内即为完整快照，容器可随时删除重建，行为最可复现。
+    # 需要「在宿主目录里直接改教程内容」或「保留执行输出」时，改用开发配置：
+    #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+    #
+    # 说明：第 6 章会生成 SQLite 检查点库 checkpoints.db，容器内位置取决于运行方式
+    #      （执行器以 /app 为工作目录；JupyterLab 内核以 /app/notebooks 为工作目录）。
+    #      默认配置下它随容器销毁，这正是「每次从干净状态开始」的期望行为。
+    #      需要保留时用开发模式即可自然落到宿主机，无需单独挂载。
+
+    restart: unless-stopped
+
+    # 交互式终端：支持 docker compose exec tutorial bash
+    stdin_open: true
+    tty: true
+
+# =============================================================================
+# 常用命令速查
+# =============================================================================
+#   docker compose up --build -d          构建并后台启动
+#   docker compose logs -f                跟踪启动日志
+#   docker compose exec tutorial bash     进入容器
+#   docker compose run --rm tutorial run  执行全部 Notebook（讲师回归）
+#   docker compose run --rm tutorial build  由 md 重建 Notebook
+#   docker compose run --rm tutorial shell  临时交互容器
+#   docker compose down                   停止并删除容器
+#   docker compose build --no-cache       完全重建（依赖变更时用）
+#
+# 开发模式（把宿主机项目目录挂进容器，改文件即时生效）：
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# =============================================================================

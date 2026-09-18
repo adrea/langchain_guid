@@ -1,0 +1,24 @@
+# 密钥：绝对不要提交
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 向量库持久化目录（体积大且可重建）
+.chroma/
+faiss_index/
+*.sqlite
+checkpoints.db
+
+# 运行产物
+*.log
+.cache/
+
+# Agent 本地状态（工作记忆、会话日志），不属于教学内容
+# 若后续在 .workbuddy/skills/ 下沉淀项目级技能需要共享，
+# 可改为忽略整个目录后再用 !.workbuddy/skills/ 反向放行。
+.workbuddy/

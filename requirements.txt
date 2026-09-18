@@ -1,0 +1,54 @@
+# LangChain 培训教程 · 依赖清单
+#
+# 安装（国内网络请务必加镜像源，否则会慢到超时）：
+#     pip install -r requirements.txt -i https://mirrors.cloud.tencent.com/pypi/simple
+#
+# 重要：本教程基于 LangChain 1.x（当前 LTS）。
+#      网上大量中文教程仍是 0.x API（LLMChain / initialize_agent / ConversationBufferMemory），
+#      那些写法在 1.0 中已移出主包，遇到 ImportError 请先确认版本。
+
+# ---- 核心（必装）----
+langchain>=1.0,<2.0
+langchain-core>=1.0,<2.0
+langchain-deepseek>=1.0,<2.0
+langchain-text-splitters>=1.0,<2.0
+python-dotenv>=1.0
+
+# langgraph 会作为 langchain 的依赖自动安装，无需显式声明。
+
+# ---- 第 6 章：持久化记忆 ----
+# 第 6.4 节的「跨进程记忆」示例直接依赖它
+langgraph-checkpoint-sqlite>=3.0
+
+# ---- 第 7 章 RAG 需要 ----
+# InMemoryVectorStore 计算余弦相似度依赖 numpy（不装会在检索时报 ImportError）
+numpy>=1.26
+
+# ---- Windows 用户必装（重要）----
+# Windows 系统不带 IANA 时区数据库，zoneinfo.ZoneInfo("Asia/Shanghai")
+# 会抛 ZoneInfoNotFoundError。第 3 章的 get_current_time 工具依赖它。
+# Linux / macOS 通常自带，可不装。
+tzdata>=2024.1
+
+# ---- Notebook 环境 ----
+# 二选一即可：
+#   A. 完整 JupyterLab（推荐，功能齐全）
+jupyterlab>=4.0
+#   B. 轻量组合（仅需要能打开和运行 .ipynb 时）
+# nbformat>=5.10
+# nbclient>=0.10
+# ipykernel>=6.29
+# 另外：VS Code / PyCharm 无需安装任何 Jupyter 包即可打开 .ipynb
+
+# ---- 可选：切换其他模型供应商时按需安装 ----
+# langchain-openai>=1.0        # OpenAI，以及任何兼容 OpenAI 协议的服务
+# langchain-anthropic>=1.0     # Claude
+# langchain-huggingface>=1.0   # 本地部署 embedding / 模型
+
+# ---- 可选：生产环境常用 ----
+# langgraph-checkpoint-postgres>=1.0  # PostgreSQL 持久化（第 6 章，生产推荐）
+
+# ---- 可选：文档加载（第 7 章，按需安装）----
+# pypdf>=5.0                  # PDF
+# docx2txt>=0.8               # Word
+# unstructured>=0.15          # 复杂格式

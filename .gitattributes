@@ -1,0 +1,30 @@
+# =============================================================================
+# 统一换行符：保证 shell 脚本在 Linux 容器内可执行
+# =============================================================================
+# 原因：Windows 检出时若被转换为 CRLF，容器内会报
+#       "bad interpreter: /usr/bin/env bash^M"，且错误信息不易联想到换行符。
+# =============================================================================
+
+* text=auto eol=lf
+
+# 显式声明需要 LF 的类型
+*.sh            text eol=lf
+Dockerfile      text eol=lf
+*.dockerignore  text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+
+# Windows 批处理与 PowerShell 需要 CRLF
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+*.ps1           text eol=crlf
+
+# 二进制文件不做任何转换
+*.ipynb         text eol=lf
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.gif           binary
+*.zip           binary
+*.xlsx          binary
+*.pdf           binary
