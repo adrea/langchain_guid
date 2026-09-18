@@ -118,7 +118,7 @@ RUN chown -R "${APP_UID}:${APP_UID}" /app
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN set -eux; \
     sed -i 's/\r$//' /usr/local/bin/entrypoint.sh; \
-    chmod +x /usr/local/bin/entrypoint.sh
+    chmod 0755 /usr/local/bin/entrypoint.sh
 
 USER ${APP_USER}
 
