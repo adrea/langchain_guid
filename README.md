@@ -150,6 +150,7 @@ langchain_guid/
 ├── Dockerfile                  # 运行镜像定义
 ├── docker-compose.yml          # 默认编排（零挂载，行为最可复现）
 ├── docker-compose.dev.yml      # 开发覆盖（挂载项目目录，改文件即时生效）
+├── docker-compose.lan.yml      # 局域网覆盖（强制访问令牌，供他人用 IP 访问）
 ├── .dockerignore               # 构建上下文排除（含 .env 防泄漏）
 ├── .gitattributes              # 统一换行符（保证 shell 脚本在容器内可执行）
 ├── requirements.txt
@@ -176,8 +177,8 @@ langchain_guid/
 
 | 层次 | 内容 | 设计考量 |
 |---|---|---|
-| 基础镜像 | `python:3.13-slim` | 与教程验证环境同版本；slim 控制体积 |
-| 系统层 | `tzdata`（IANA 时区库） | slim 不带时区数据，缺失会导致时间类示例异常 |
+| 基础镜像 | `python:3.13-slim` | 与教程验证环境同版本；slim 控制体积；可用 `BASE_IMAGE` 参数换国内加速地址 |
+| 系统层 | `tzdata`（IANA 时区库），apt 源**构建时自动换国内** | slim 不带时区数据，缺失会导致时间类示例异常；apt 换源是构建提速的关键一环 |
 | 依赖层 | `requirements.txt` 全量 | 独立分层，改代码时命中缓存不重装 |
 | 代码层 | `notebooks/ docs/ common/ data/ tools/` | 快照式内置，保证「镜像即完整教程」 |
 | 入口层 | `/usr/local/bin/entrypoint.sh` | 放系统路径，避免被开发模式的挂载遮蔽 |
@@ -185,17 +186,117 @@ langchain_guid/
 | 环境变量 | `TZ=Asia/Shanghai`、UTF-8 locale、`PYTHONUNBUFFERED=1` | 时区正确、中文不乱码、日志实时输出 |
 | 健康检查 | 请求 `/api` 判断存活 | 用 Python 实现，不为一个探针引入 curl |
 
-镜像内已固化腾讯云 pip 源以加速构建。海外构建可覆盖：
+### 构建提速：三处国内镜像
+
+国内网络下构建慢，通常卡在三个地方。本项目**三处都已默认指向国内**，一般无需任何配置：
+
+| 耗时点 | 典型症状 | 本项目的处理 |
+|---|---|---|
+| 拉取基础镜像 | 卡在 `Pulling python:3.13-slim` 数分钟 | 需在 **Docker 引擎层**配置 registry 加速（见下），或用 `BASE_IMAGE` 参数临时替换 |
+| `apt-get update` | 卡在 `Get:1 http://deb.debian.org/...` 数十秒后超时 | `Dockerfile` **自动把 apt 源换成国内镜像** |
+| `pip install` | 卡在 `Downloading langchain-...` 十分钟以上 | 镜像内已固化**腾讯云 PyPI 源** |
+
+#### 1. 基础镜像：配置 registry 加速器（推荐，一次配置长期有效）
+
+在 Docker 引擎层加镜像加速地址。**Docker Desktop**：`Settings → Docker Engine`，把 `registry-mirrors` 加进 JSON 后 `Apply & Restart`；**Linux**：写入 `/etc/docker/daemon.json` 后 `systemctl restart docker`。
+
+```json
+{
+  "registry-mirrors": [
+    "https://docker.m.daocloud.io",
+    "https://docker.1ms.run"
+  ]
+}
+```
+
+验证是否生效（应能在输出里看到 `Registry Mirrors`）：
+
+```bash
+docker info | grep -A 3 "Registry Mirrors"
+```
+
+> **地址实测说明（2026-09-18）**：上表两个地址的 `/v2/` 端点均返回规范的
+> `401 + Bearer realm`，属**正常可用**响应。以下地址本次实测不可用，故未列入：
+> `hub-mirror.c.163.com`、`mirror.baidubce.com`（连接失败）、
+> `mirror.ccs.tencentyun.com`（仅腾讯云 VPC 内网可达）、
+> `docker.nju.edu.cn`（返回 403，可能因探测出口在境外）。
+> 探测经代理出口完成，**你在自己网络下的结果可能不同**，以 `docker info` 为准。
+> 阿里云用户也可在容器镜像控制台生成专属加速地址 `https://<你的ID>.mirror.aliyuncs.com`。
+
+不想改引擎配置时，可以只对本次构建替换基础镜像：
+
+```bash
+docker compose build --build-arg BASE_IMAGE=docker.m.daocloud.io/library/python:3.13-slim
+# 或（compose 已把该参数接到环境变量）
+BASE_IMAGE=docker.m.daocloud.io/library/python:3.13-slim docker compose build
+```
+
+#### 2. apt 源：Dockerfile 已自动替换
+
+`Dockerfile` 在 `apt-get update` 之前把源文件里的主机名换成国内镜像，**只替换主机名，保留原有 scheme 与路径**，因此同时兼容两种格式，不需要关心基础镜像是 Debian 12 还是 13：
+
+| 基础镜像 | 源文件 | 格式 |
+|---|---|---|
+| Debian 12 bookworm | `/etc/apt/sources.list` | 单行式 |
+| Debian 13 trixie | `/etc/apt/sources.list.d/debian.sources` | deb822 块式 |
+
+主源与安全源一并替换（`deb.debian.org` → 镜像站，`security.debian.org` → 镜像站）。已验证腾讯云镜像站同时提供 `/debian` 与 `/debian-security` 两个路径，`trixie` 与 `bookworm` 的 Release 元数据均真实可用。
+
+可换用其他镜像站（填主机名即可）：
+
+```bash
+APT_MIRROR=mirrors.aliyun.com docker compose build
+APT_MIRROR=mirrors.tuna.tsinghua.edu.cn docker compose build
+```
+
+海外构建想还原官方源，把 `APT_MIRROR` 置空即可：
+
+```bash
+APT_MIRROR= PIP_INDEX_URL=https://pypi.org/simple docker compose build
+```
+
+构建日志中会打印替换后的实际源地址，便于确认：
+
+```text
+#5 [3/9] RUN set -eux; ... 
+#5 0.123 URIs: http://mirrors.cloud.tencent.com/debian
+#5 0.123 URIs: http://mirrors.cloud.tencent.com/debian-security
+```
+
+> 另：apt 索引下载已加 `Acquire::Retries=3`，偶发抖动会自动重试，避免整段构建白跑。
+
+#### 3. pip 源
+
+镜像内已通过 `PIP_INDEX_URL` 环境变量固化腾讯云源，海外构建可覆盖：
 
 ```bash
 docker compose build --build-arg PIP_INDEX_URL=https://pypi.org/simple
 ```
+
+#### 可选进阶：用 BuildKit 缓存挂载进一步加速重复构建
+
+上面三处解决的是「首次构建慢」。如果你会频繁改动 `requirements.txt` 或 Dockerfile，可再加缓存挂载，让 apt 索引与 pip wheel 跨构建复用（需要 BuildKit，Docker 23+ / Docker Desktop 与 compose v2 默认开启）：
+
+```dockerfile
+# apt 层：注意有缓存挂载后就不要再 rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends tzdata
+
+# pip 层：需同时覆盖 PIP_NO_CACHE_DIR=1
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    PIP_NO_CACHE_DIR=0 python -m pip install -r requirements.txt
+```
+
+本项目默认**未启用**此方案，以保持对传统构建器（旧版 Docker）的兼容。
 
 ### 命令速查
 
 | 目的 | 命令 |
 |---|---|
 | 构建并后台启动 | `docker compose up --build -d` |
+| 局域网访问（强制令牌） | `docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d` |
+| 仅本机可访问 | `HOST_BIND=127.0.0.1 docker compose up -d` |
 | 查看启动日志 | `docker compose logs -f` |
 | 停止并删除容器 | `docker compose down` |
 | 进入容器 | `docker compose exec tutorial bash` |
@@ -206,6 +307,8 @@ docker compose build --build-arg PIP_INDEX_URL=https://pypi.org/simple
 | 导出镜像供离线分发 | `docker save langchain-tutorial:latest -o tutorial.tar` |
 | 离线导入 | `docker load -i tutorial.tar` |
 | 换端口启动（8888 被占用时） | `JUPYTER_PORT=8890 docker compose up -d` |
+| 换 apt 源构建（默认腾讯云） | `APT_MIRROR=mirrors.aliyun.com docker compose build` |
+| 基础镜像走国内加速地址 | `BASE_IMAGE=docker.m.daocloud.io/library/python:3.13-slim docker compose build` |
 
 容器也支持直接透传任意命令，无需进入 shell：
 
@@ -265,6 +368,106 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 
 默认配置下它随容器销毁——这通常正是期望行为（每次从干净状态开始，多轮对话示例的输出才可复现）。需要保留时用开发模式即可，文件会自然落到宿主机项目目录，与本地运行完全一致。
 
+### 局域网访问：让其他人用 IP 直接打开
+
+先说一个容易误判的前提：**默认配置已经在所有网卡上监听**。`docker-compose.yml` 的端口写法是 `"${HOST_BIND:-0.0.0.0}:${JUPYTER_PORT:-8888}:8888"`，默认解析为 `0.0.0.0:8888:8888`；容器内 JupyterLab 也以 `--ip=0.0.0.0 --ServerApp.allow_origin=*` 启动。
+
+也就是说，「别人能不能访问」的分水岭**不在绑定地址**，而在另外三件事：
+
+| 前提 | 默认状态 | 需要做什么 |
+|---|---|---|
+| 宿主防火墙放行入站 8888 | Linux **默认放行**（Docker 绕过 ufw/firewalld）；Windows 取决于 Docker Desktop 写入的规则 | 按需加/收规则（见下） |
+| 访问鉴权 | **免密**（以 `--IdentityProvider.token=` 启动） | 必须设 `JUPYTER_TOKEN` |
+| 传输加密 | 无（明文 HTTP） | 对外提供时加反向代理 + HTTPS |
+
+> ⚠️ **免密 + 全接口暴露 = 把 shell 权限交给整个网段。** JupyterLab 自带终端与文件浏览器，访问者可在容器内执行任意命令，并读写容器可达的一切资源。这不是「多几个人看教程」，而是「多几个人拿到一台机器」。
+
+#### 做法：叠加 lan 覆盖配置
+
+仓库提供的 `docker-compose.lan.yml` 做两件事：**强制要求 `JUPYTER_TOKEN`**（缺失则启动即报错），以及给容器名开一个变量以便同机部署多份。
+
+```bash
+# 1. 生成令牌并写入 .env
+python -c "import secrets;print('JUPYTER_TOKEN='+secrets.token_hex(16))" >> .env
+
+# 2. 启动（若 .env 中没有 JUPYTER_TOKEN，compose 会直接报错退出——这是刻意设计）
+docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d
+
+# 3. 取宿主 IP 后告知使用者
+#    Windows: ipconfig      Linux: ip -4 addr
+#    浏览器打开 http://<宿主IP>:8888/lab?token=<令牌>
+```
+
+只对内网某块网卡开放（多网卡宿主）：
+
+```bash
+HOST_BIND=192.168.1.100 docker compose \
+  -f docker-compose.yml -f docker-compose.lan.yml up -d
+```
+
+同一宿主给多人各开一份（各自独立的内核环境与 `checkpoints.db`）：
+
+```bash
+INSTANCE_NAME=lc-zhangsan JUPYTER_PORT=8891 docker compose \
+  -f docker-compose.yml -f docker-compose.lan.yml up -d
+```
+
+> 实现细节：Compose 合并多文件时，**序列是追加而非替换**。若在覆盖文件里重写 `ports`，会得到两条映射而报端口冲突，因此绑定网卡的能力被做进了默认配置的 `HOST_BIND` 变量。`docker-compose.lan.yml` 只覆盖标量与映射——这两类才真正「覆盖生效」。
+
+#### 宿主防火墙
+
+两个平台的机制**完全不同**，不要套用同一套心智模型：
+
+- **Linux**：Docker 自己往 iptables 写 NAT 与 FORWARD 规则，`ufw` / `firewalld` 的规则**拦不住已发布的端口**。所以「默认就是通的」——真正需要动手的是**收紧**，且必须用 `DOCKER-USER` 链。
+- **Windows / macOS（Docker Desktop）**：端口由宿主上的 Docker 进程监听，**受宿主防火墙管辖**。Windows 上若从别的机器连不上，加一条入站规则即可；注意 `-Profile` 用 `Private`，不要对公共网络开放。
+
+```powershell
+# Windows（管理员 PowerShell）—— 只对「专用网络」放行
+New-NetFirewallRule -DisplayName "JupyterLab 8888" -Direction Inbound `
+  -Protocol TCP -LocalPort 8888 -Action Allow -Profile Private
+```
+
+```bash
+# Linux —— 只允许内网网段访问 8888，其余丢弃（ufw/firewalld 无法替代这一条）
+sudo iptables -I DOCKER-USER -p tcp --dport 8888 ! -s 192.168.1.0/24 -j DROP
+
+# 重启后仍生效（Debian/Ubuntu）
+sudo apt-get install -y iptables-persistent && sudo netfilter-persistent save
+```
+
+> 规则细节：流量到达 `DOCKER-USER` 链时 DNAT 已完成，因此这里的 `--dport` 匹配的是**容器端口**——本教程宿主端口与容器端口同为 8888；若用 `JUPYTER_PORT` 改了宿主端口，此处**仍写 8888**。另外该规则只匹配入站新建连接（回程包的 dport 是随机端口），无需额外放行 `ESTABLISHED`。
+
+#### 反向代理与 HTTPS
+
+要挂域名或对不可信网络提供访问时，用 Caddy 两行即可（自动签发证书）：
+
+```caddyfile
+tutorial.example.com {
+    reverse_proxy 127.0.0.1:8888
+    basicauth {
+        student $2a$14$<bcrypt 哈希>
+    }
+}
+```
+
+三个必须处理的点：
+
+| 要点 | 原因 |
+|---|---|
+| 反代必须转发 `Upgrade` / `Connection` 头 | 单元执行、内核状态、终端全走 WebSocket；不转发只能看到界面，点运行无反应 |
+| `proxy_read_timeout` 提到 300s 以上 | 单次模型调用可能超过默认 60s，反代会返回 504 |
+| 挂子路径需设 `--ServerApp.base_url` | 否则前端静态资源路径全错，页面白屏 |
+
+#### 局域网访问常见故障
+
+| 现象 | 原因与解决 |
+|---|---|
+| 本机能开、别人打不开 | Windows：宿主防火墙未放行入站 8888；或 `HOST_BIND` 绑到了对方不可达的网卡；或两台机器不在同一网段（公司网络常做终端隔离） |
+| 有界面但代码跑不动、内核一直 connecting | 反向代理未转发 WebSocket |
+| 提示需要 token 但不知是哪个 | 令牌就是 `.env` 里的 `JUPYTER_TOKEN`；也可在 `docker compose logs` 里核对启动参数 |
+| 换网络后 IP 变了，服务连不上 | `HOST_BIND` 写死了网卡 IP，DHCP 换址后映射失效。改静态 IP，或回到 `0.0.0.0` 配合防火墙白名单 |
+| 多人同跑一个容器，变量互相污染 | 一个容器只有一个内核环境。用 `INSTANCE_NAME` + `JUPYTER_PORT` 各开一份 |
+
 ### 安全须知
 
 出于教学便利，容器**默认关闭访问鉴权**（日志中会明确提示 `All authentication is disabled`），以便学员打开浏览器即用。这带来一个必须明确的边界：
@@ -274,15 +477,18 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 上线到共享环境前，至少做以下三件事：
 
 ```bash
-# 1. 启用访问令牌
+# 1. 启用访问令牌（Windows 无 openssl 时改用：
+#    python -c "import secrets;print(secrets.token_hex(16))"）
 JUPYTER_TOKEN=$(openssl rand -hex 16) docker compose up -d
 #    然后浏览器访问时用该 token 登录
 
-# 2. 端口只监听本机（把 compose 的 ports 改成）
-#    - "127.0.0.1:8888:8888"
+# 2. 端口只监听本机
+HOST_BIND=127.0.0.1 docker compose up -d
 
-# 3. 如需给他人访问，放在反向代理（Nginx / Traefik）之后并启用 HTTPS
+# 3. 如需给他人访问，放在反向代理（Nginx / Traefik / Caddy）之后并启用 HTTPS
 ```
+
+要让**别人用 IP 直接访问**时的完整做法（含强制令牌的覆盖配置、宿主防火墙、反代注意事项），见上一节 [局域网访问](#局域网访问让其他人用-ip-直接打开)。
 
 另外：JupyterLab 内置终端与文件浏览器，能执行任意代码——把它当作「有 shell 权限的服务」对待，而不是静态文档站。
 
@@ -314,6 +520,9 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml \
 | `http://localhost:8888` 打不开 | 先用 `docker compose logs -f` 看服务是否就绪；健康检查转 `healthy` 约需 10~40 秒 |
 | 端口 8888 被占用 | `JUPYTER_PORT=8890 docker compose up -d` |
 | 构建卡在 `pip install` | 网络问题。国内默认走腾讯源；若在海外，用 `--build-arg PIP_INDEX_URL=https://pypi.org/simple` |
+| 构建卡在 `apt-get update` | 基础镜像的 apt 源没换成国内。本项目 Dockerfile 已自动替换；若你用了自定义基础镜像或改过该步骤，用 `APT_MIRROR=mirrors.cloud.tencent.com` 显式指定 |
+| 构建卡在 `Pulling python:3.13-slim` | 未配置 registry 加速器。见「构建提速：三处国内镜像」，或用 `BASE_IMAGE=` 临时替换为加速地址 |
+| 构建报 `deb.debian.org: Connection timed out` | 换源未生效（常见于公司网络只放行镜像站）。确认构建日志中打印的 `URIs:` 已指向镜像站 |
 | 容器启动后提示未检测到 API Key | 密钥未注入。确认 `.env` 在**项目根目录**（与 `docker-compose.yml` 同级），且等号两侧无空格 |
 | 改了 `docs/src/*.md` 但容器里没变化 | 默认配置不挂载。改用 `-f docker-compose.dev.yml` 组合启动 |
 | 挂载目录无写权限（Linux） | 容器内 UID 为 1000。用 `sudo chown -R 1000:1000 .` 或构建时 `--build-arg APP_UID=$(id -u)` |
@@ -402,8 +611,10 @@ python tools/run_notebooks.py 03 05 --timeout 300
 
 | 文件 | 改这里要留意什么 |
 |---|---|
-| `Dockerfile` | 依赖层在代码层之前，调整顺序会破坏构建缓存 |
+| `Dockerfile` | 依赖层在代码层之前，调整顺序会破坏构建缓存；`BASE_IMAGE` / `APT_MIRROR` 两个参数的默认值即国内镜像，改动会改变构建期网络行为 |
+| `Dockerfile` 中的 sed 换源 | 只替换主机名（`deb.debian.org` / `security.debian.org`），不要改成写死 URI —— 写死发行版代号会在 Debian 大版本更新后失效 |
 | `docker/entrypoint.sh` | 必须保持 LF 换行。Windows 编辑器易存成 CRLF，Dockerfile 中的 `sed` 是兜底 |
 | `.dockerignore` | 新增任何含密钥的文件都必须同步加进去 |
 | `requirements.txt` | 变更后需 `docker compose build --no-cache` 才生效 |
-| `docker-compose*.yml` | 默认配置与开发配置的差异只应是「是否挂载」 |
+| `docker-compose*.yml` | 默认配置与开发配置的差异只应是「是否挂载」；`docker-compose.lan.yml` 与开发配置**不可叠加**（挂载等于把宿主机目录的读写权限一并交给所有访问者） |
+| `docker-compose.lan.yml` | 覆盖文件里**不要**写 `ports` —— Compose 合并多文件时序列是**追加**而非替换，会得到两条映射导致端口冲突。绑定网卡的开关走 `HOST_BIND`（已内建在默认配置中） |

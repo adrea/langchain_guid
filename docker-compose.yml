@@ -19,16 +19,30 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        # 海外构建可覆盖：PIP_INDEX_URL=https://pypi.org/simple docker compose build
+        # ---- 三处国内镜像（构建提速），均可用环境变量覆盖 ----
+        # 拉不动基础镜像时改用国内加速地址，例如：
+        #   BASE_IMAGE=docker.m.daocloud.io/library/python:3.13-slim docker compose build
+        BASE_IMAGE: ${BASE_IMAGE:-python:3.13-slim}
+        # Debian apt 源主机名；置空则保留官方源（海外构建）
+        #   APT_MIRROR= docker compose build
+        APT_MIRROR: ${APT_MIRROR:-mirrors.cloud.tencent.com}
+        # Python 包索引；海外构建可改回 https://pypi.org/simple
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}
+        PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-mirrors.cloud.tencent.com}
     image: langchain-tutorial:latest
     container_name: langchain-tutorial
 
     # ---- 端口 -----------------------------------------------------------------
-    # 宿主端口可改（避免 8888 被占用）：JUPYTER_PORT=8890 docker compose up
-    # 注意：默认映射到所有网卡。仅本机使用时建议改为 "127.0.0.1:8888:8888"
+    # HOST_BIND 决定端口发布在哪块网卡上，默认 0.0.0.0（所有网卡，等价于只写 "8888:8888"）：
+    #   仅本机访问           HOST_BIND=127.0.0.1 docker compose up -d
+    #   只对内网网卡开放     HOST_BIND=192.168.1.100 docker compose up -d
+    #   宿主端口被占用       JUPYTER_PORT=8890 docker compose up -d
+    #
+    # ⚠️ 默认组合是「全接口 + 免密」，同网段的任何人都能打开并获得容器内的 shell
+    #    （JupyterLab 自带终端）。对外提供访问前请叠加 docker-compose.lan.yml
+    #    强制启用访问令牌，或改用反向代理 —— 详见 README「局域网访问」。
     ports:
-      - "${JUPYTER_PORT:-8888}:8888"
+      - "${HOST_BIND:-0.0.0.0}:${JUPYTER_PORT:-8888}:8888"
 
     # ---- 运行时配置 -----------------------------------------------------------
     # Compose 会自动读取同目录下的 .env 用于这里的变量插值。
@@ -73,4 +87,10 @@ services:
 #
 # 开发模式（把宿主机项目目录挂进容器，改文件即时生效）：
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# 国内构建提速：基础镜像 / apt / pip 三处默认已指向国内，通常无需干预。
+# 需要临时替换时（示例）：
+#   BASE_IMAGE=docker.m.daocloud.io/library/python:3.13-slim docker compose build
+#   APT_MIRROR=mirrors.aliyun.com docker compose build
+#   PIP_INDEX_URL=https://pypi.org/simple docker compose build     # 海外构建
 # =============================================================================

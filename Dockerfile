@@ -12,17 +12,25 @@
 #
 # 设计要点：
 #   · 依赖层与代码层分离 —— 改教程内容不会触发重新安装依赖
-#   · 强制覆盖 pip 源为国内镜像 —— 国内构建速度从「超时」降到「分钟级」
+#   · 三处镜像全走国内 —— 基础镜像 / apt / pip，国内构建从「超时」降到「分钟级」
 #   · 非 root 用户运行 —— 避免容器进程以 root 身份写宿主机挂载目录
 #   · 显式时区与 UTF-8 locale —— 第 3 章的时间工具依赖正确的时区数据
 #   · 健康检查用 Python 实现 —— 避免为装一个 curl 而增大镜像
 #   · 入口脚本放在 /usr/local/bin —— 不被项目目录挂载遮蔽（见 docker-compose.dev.yml）
 # =============================================================================
 
-FROM python:3.13-slim
+# ---- 基础镜像（可覆盖为国内加速地址）----------------------------------------
+# 【提速点 1/3】拉取 python:3.13-slim 本身在国外链路下就可能耗时数分钟。
+# 把基础镜像做成参数，慢的时候不必改文件：
+#   docker build --build-arg BASE_IMAGE=docker.m.daocloud.io/library/python:3.13-slim .
+# 更彻底的做法是在 Docker 引擎层配 registry-mirrors 全局加速（见 README）。
+ARG BASE_IMAGE=python:3.13-slim
+FROM ${BASE_IMAGE}
 
 # ---- 构建期可覆盖参数 -------------------------------------------------------
-# 海外构建可改为：--build-arg PIP_INDEX_URL=https://pypi.org/simple
+# 三处镜像均可用 build-arg 覆盖。海外构建想还原官方源：
+#   --build-arg APT_MIRROR= --build-arg PIP_INDEX_URL=https://pypi.org/simple
+ARG APT_MIRROR=mirrors.cloud.tencent.com
 ARG PIP_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple
 ARG PIP_TRUSTED_HOST=mirrors.cloud.tencent.com
 ARG APP_UID=1000
@@ -41,10 +49,31 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
 # ---- 系统依赖 ---------------------------------------------------------------
+# 【提速点 2/3】apt 换国内源。
+# 官方 slim 镜像的源指向 deb.debian.org / security.debian.org，国内直连
+# `apt-get update` 通常数十秒起步，且容易在中途超时中断；换国内镜像后一般数秒完成。
+#
+# 做法：只替换主机名，保留原有 scheme 与路径 —— 改动面最小，不会碰到发行版代号。
+# 同时兼容两种源文件格式，无需关心基础镜像是 Debian 12 还是 13：
+#   · Debian 12 bookworm：/etc/apt/sources.list                 单行式
+#   · Debian 13 trixie  ：/etc/apt/sources.list.d/debian.sources  deb822 块式
+# security 源同样可直接替换：已验证腾讯云镜像站同时提供 /debian 与 /debian-security
+# 两个路径（trixie / bookworm 的 Release 元数据均真实可用）。
+#
 # 只装 tzdata：slim 基础镜像不带 IANA 时区数据库，系统层时间戳会退化为 UTC。
 # （Python 侧的 zoneinfo 由 requirements.txt 里的 pip 版 tzdata 提供，两者互补）
+#
+# Acquire::Retries=3 让偶发的索引下载失败自动重试，避免构建整段白跑。
 RUN set -eux; \
-    apt-get update; \
+    if [ -n "${APT_MIRROR}" ]; then \
+        for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do \
+            [ -f "$f" ] || continue; \
+            sed -i "s|deb\.debian\.org|${APT_MIRROR}|g; s|security\.debian\.org|${APT_MIRROR}|g" "$f"; \
+        done; \
+    fi; \
+    grep -h -E '^(deb |URIs:)' \
+        /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; \
+    apt-get -o Acquire::Retries=3 update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tzdata; \
     ln -snf "/usr/share/zoneinfo/${TZ}" /etc/localtime; \
     echo "${TZ}" > /etc/timezone; \
