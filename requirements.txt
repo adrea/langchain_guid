@@ -14,10 +14,10 @@ langchain-deepseek>=1.0,<2.0
 langchain-text-splitters>=1.0,<2.0
 python-dotenv>=1.0
 
-# ---- 第 11 章：LangGraph 图编排 ----
+# ---- 第 11~12 章：LangGraph 图编排与多 Agent 协作 ----
 # langgraph 本身会作为 langchain 的依赖被装进来，这里显式声明的原因：
-# 第 11 章直接 import 它（StateGraph / interrupt / 检查点），属于「教程代码直接依赖的包」，
-# 显式列出可避免将来上层依赖调整时它被悄悄移除。
+# 第 11、12 章都直接 import 它（StateGraph / Command / Send / 检查点 / 中断），
+# 属于「教程代码直接依赖的包」，显式列出可避免将来上层依赖调整时它被悄悄移除。
 langgraph>=1.0,<2.0
 
 # ---- 第 6 章：持久化记忆 ----

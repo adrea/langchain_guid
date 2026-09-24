@@ -1,6 +1,6 @@
 # LangChain 培训教程
 
-面向**有丰富开发经验、但从未接触过大模型开发**的软件工程师，12 章 Notebook 带你从零掌握基于 LangChain 的应用开发方法。
+面向**有丰富开发经验、但从未接触过大模型开发**的软件工程师，13 章 Notebook 带你从零掌握基于 LangChain 的应用开发方法。
 
 ---
 
@@ -33,10 +33,11 @@
 | [第 9 章](notebooks/09_综合实战.ipynb) | 综合实战 | 把 8 章知识组装成完整应用 |
 | [第 10 章](notebooks/10_从Demo到生产.ipynb) | 从 Demo 到生产 | 评估体系、降级策略、成本护栏、上线清单 |
 | [第 11 章](notebooks/11_LangGraph图编排.ipynb) | LangGraph 图编排 | 状态/节点/边、条件边、检查点与时间旅行、人在环 |
+| [第 12 章](notebooks/12_多Agent协作.ipynb) | 多 Agent 协作 | 子 Agent 即工具、交接、主管调度、并行扇出、上下文边界 |
 
-**建议节奏**：第 0~2 章一天，第 3~5 章一天，第 6~8 章一天，第 9~10 章一天，第 11 章半天。**务必动手运行**——只看不跑，收获会减少一半以上。
+**建议节奏**：第 0~2 章一天，第 3~5 章一天，第 6~8 章一天，第 9~10 章一天，第 11~12 章各半天。**务必动手运行**——只看不跑，收获会减少一半以上。
 
-> 第 11 章是**进阶章**：前 10 章用 `create_agent` 完成工作，第 11 章打开它的封装，直接操作底层的图。如果你已经能用 Agent 解决业务问题，跳过第 11 章不影响其他章节的阅读；当你遇到「流程必须固定顺序」「需要在业务步骤中间停下等人审批」这类需求时，再回来读它。
+> 第 11、12 章是**进阶章**：前 10 章用 `create_agent` 完成工作，第 11 章打开它的封装直接操作底层的图，第 12 章在此之上处理多 Agent 的分工与上下文边界。如果你已经能用 Agent 解决业务问题，跳过这两章不影响其他章节的阅读；当你遇到「流程必须固定顺序」「需要在业务步骤中间停下等人审批」「需要把上下文切分开」这类需求时，再回来读它们。
 
 ---
 
@@ -134,7 +135,7 @@ jupyter lab notebooks/
 
 ```text
 langchain_guid/
-├── notebooks/                  # ★ 教程正文（12 个 Notebook，按顺序学习）
+├── notebooks/                  # ★ 教程正文（13 个 Notebook，按顺序学习）
 ├── docs/src/                   # Notebook 的 Markdown 源文件
 ├── common/                     # 跨章节复用的代码
 │   ├── model.py                #   模型初始化（切换供应商的唯一入口）
@@ -497,7 +498,7 @@ HOST_BIND=127.0.0.1 docker compose up -d
 
 ### 讲师工作流：在容器里做回归
 
-教程要求「12/12 全部通过」。用容器执行可以完全避开本机环境差异：
+教程要求「13/13 全部通过」。用容器执行可以完全避开本机环境差异：
 
 ```bash
 # 一次跑完全部章节，并把真实输出写回宿主机 notebooks/
@@ -570,6 +571,10 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml \
 | `ImportError: Install grandalf to draw graphs` | `graph.get_graph().draw_ascii()` 需要额外依赖 `grandalf`。第 11 章改用零依赖的 `draw_mermaid()`（也可 `pip install grandalf`） |
 | 自画的图里模型像失忆、反复问同一问题 | `messages` 通道忘了加 reducer，历史被新一轮覆盖。需声明为 `Annotated[list, add_messages]`（第 11 章） |
 | `interrupt` 恢复后节点从头执行或报 `KeyError` | `Command(resume=...)` 必须配**同一个 `thread_id`**，且 `compile()` 时要传 checkpointer（第 11 章） |
+| `as_tool()` 包装子 Agent 后，传进去的参数「丢了」 | `as_tool()` 按普通函数签名映射参数，与 `create_agent` 的 `{"messages": [...]}` 输入对不上，**不报错但入参失效**。改用手写 `@tool` 包装（第 12 章） |
+| `create_agent` 里工具返回 `Command(goto=...)` 不生效，也不报错 | 跳转目标节点不在那张图里，`goto` 被静默忽略。交接必须发生在自己用 `StateGraph` 画的图上（第 12 章） |
+| 多 Agent 里报 400 `must be followed by tool messages` | 带 `tool_calls` 的 `AIMessage` 必须配一条对应的 `ToolMessage`（含 `tool_call_id`），这是消息协议的硬性要求（第 12 章） |
+| 下一棒 Agent 答非所问 | 主管的 `instruction` 没存进 state 或没传给专家，传成了上一轮的输出（第 12 章） |
 | 中间件里 token 用量恒为 `None` | `ModelResponse` 无 `usage_metadata`，需遍历 `.result` 取 `AIMessage`（详见第 5 章） |
 | `ValueError: Function must have a docstring` | `@tool` 在**定义时**即校验 docstring，反例函数也要写 |
 | `400 Thinking mode does not support this tool_choice` | `deepseek-flash` 默认开启思考模式，与强制函数调用冲突。加 `extra_body={"thinking": {"type": "disabled"}}` |
@@ -608,7 +613,7 @@ python tools/run_notebooks.py --timeout 300
 python tools/run_notebooks.py 03 05 --timeout 300
 ```
 
-`run_notebooks.py` 会逐个报告通过情况，并汇总失败清单。**要求：12/12 全部通过。**
+`run_notebooks.py` 会逐个报告通过情况，并汇总失败清单。**要求：13/13 全部通过。**
 执行结果会就地写回 Notebook，因此学习者打开 `.ipynb` 时直接能看到真实运行输出，无需自己跑一遍即可对照阅读。
 
 未安装本地 Python 环境时，改用容器执行（见 [讲师工作流](#讲师工作流在容器里做回归)）。
