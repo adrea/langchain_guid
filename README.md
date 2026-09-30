@@ -36,7 +36,7 @@
 | [第 12 章](notebooks/12_多Agent协作.ipynb) | 多 Agent 协作 | 子 Agent 即工具、交接、主管调度、并行扇出、上下文边界 |
 | [第 13 章](notebooks/13_补充_Microsoft_Agent_Framework.ipynb) | 补充：Microsoft Agent Framework 多人对话 | AutoGen/SK/MSAF 族谱、GroupChat/Handoff/Magentic、框架选型 |
 
-**建议节奏**：第 0~2 章一天，第 3~5 章一天，第 6~8 章一天，第 9~10 章一天，第 11~12 章各半天，第 13 章半天。**务必动手运行**——只看不跑，收获会减少一半以上。
+**建议节奏**：第 0–2 章一天，第 3–5 章一天，第 6–8 章一天，第 9–10 章一天，第 11–12 章各半天，第 13 章半天。**务必动手运行**——只看不跑，收获会减少一半以上。
 
 > 第 11、12 章是**进阶章**：前 10 章用 `create_agent` 完成工作，第 11 章打开它的封装直接操作底层的图，第 12 章在此之上处理多 Agent 的分工与上下文边界。如果你已经能用 Agent 解决业务问题，跳过这两章不影响其他章节的阅读；当你遇到「流程必须固定顺序」「需要在业务步骤中间停下等人审批」「需要把上下文切分开」这类需求时，再回来读它们。
 
@@ -524,7 +524,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml \
 
 | 现象 | 原因与解决 |
 |---|---|
-| `http://localhost:8888` 打不开 | 先用 `docker compose logs -f` 看服务是否就绪；健康检查转 `healthy` 约需 10~40 秒 |
+| `http://localhost:8888` 打不开 | 先用 `docker compose logs -f` 看服务是否就绪；健康检查转 `healthy` 约需 10–40 秒 |
 | 端口 8888 被占用 | `JUPYTER_PORT=8890 docker compose up -d` |
 | 构建卡在 `pip install` | 网络问题。国内默认走腾讯源；若在海外，用 `--build-arg PIP_INDEX_URL=https://pypi.org/simple` |
 | 构建卡在 `apt-get update` | 基础镜像的 apt 源没换成国内。本项目 Dockerfile 已自动替换；若你用了自定义基础镜像或改过该步骤，用 `APT_MIRROR=mirrors.cloud.tencent.com` 显式指定 |
