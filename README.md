@@ -1,6 +1,6 @@
 # LangChain 培训教程
 
-面向**有丰富开发经验、但从未接触过大模型开发**的软件工程师，14 章 Notebook 带你从零掌握基于 LangChain 的应用开发方法。
+面向**有丰富开发经验、但从未接触过大模型开发**的软件工程师，13 章 Notebook 带你从零掌握基于 LangChain 的应用开发方法。
 
 ---
 
@@ -34,13 +34,10 @@
 | [第 10 章](notebooks/10_从Demo到生产.ipynb) | 从 Demo 到生产 | 评估体系、降级策略、成本护栏、上线清单 |
 | [第 11 章](notebooks/11_LangGraph图编排.ipynb) | LangGraph 图编排 | 状态/节点/边、条件边、检查点与时间旅行、人在环 |
 | [第 12 章](notebooks/12_多Agent协作.ipynb) | 多 Agent 协作 | 子 Agent 即工具、交接、主管调度、并行扇出、上下文边界 |
-| [第 13 章](notebooks/13_补充_Microsoft_Agent_Framework.ipynb) | 补充：Microsoft Agent Framework 多人对话 | AutoGen/SK/MSAF 族谱、GroupChat/Handoff/Magentic、框架选型 |
 
-**建议节奏**：第 0–2 章一天，第 3–5 章一天，第 6–8 章一天，第 9–10 章一天，第 11–12 章各半天，第 13 章半天。**务必动手运行**——只看不跑，收获会减少一半以上。
+**建议节奏**：第 0–2 章一天，第 3–5 章一天，第 6–8 章一天，第 9–10 章一天，第 11–12 章各半天。**务必动手运行**——只看不跑，收获会减少一半以上。
 
 > 第 11、12 章是**进阶章**：前 10 章用 `create_agent` 完成工作，第 11 章打开它的封装直接操作底层的图，第 12 章在此之上处理多 Agent 的分工与上下文边界。如果你已经能用 Agent 解决业务问题，跳过这两章不影响其他章节的阅读；当你遇到「流程必须固定顺序」「需要在业务步骤中间停下等人审批」「需要把上下文切分开」这类需求时，再回来读它们。
-
-> 第 13 章是**补充章**（可选）：用微软的 Agent Framework（AutoGen 的官方续作）再实现一遍多人对话，并与前 12 章的 LangGraph 写法做对照。它不引入新的必学概念，价值在于**打破框架绑定**——看清「多人对话」这件事里哪些是框架 API、哪些是通用设计。只在你有跨框架选型需求、或想验证自己对多 Agent 的理解是否依赖某个框架时阅读。
 
 ---
 
@@ -138,7 +135,7 @@ jupyter lab notebooks/
 
 ```text
 langchain_guid/
-├── notebooks/                  # ★ 教程正文（14 个 Notebook，按顺序学习）
+├── notebooks/                  # ★ 教程正文（13 个 Notebook，按顺序学习）
 ├── docs/src/                   # Notebook 的 Markdown 源文件
 ├── common/                     # 跨章节复用的代码
 │   ├── model.py                #   模型初始化（切换供应商的唯一入口）
@@ -501,7 +498,7 @@ HOST_BIND=127.0.0.1 docker compose up -d
 
 ### 讲师工作流：在容器里做回归
 
-教程要求「14/14 全部通过」。用容器执行可以完全避开本机环境差异：
+教程要求「13/13 全部通过」。用容器执行可以完全避开本机环境差异：
 
 ```bash
 # 一次跑完全部章节，并把真实输出写回宿主机 notebooks/
@@ -584,13 +581,6 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml \
 | 模型回复为空字符串但不报错 | 思考模式下 `max_tokens` 被 `reasoning_tokens` 耗尽。关闭思考模式，或把 `max_tokens` 提到 1000 以上 |
 | `Completions.create() got an unexpected keyword argument 'thinking'` | 思考开关必须经 `extra_body` 传，不能放进 `model_kwargs` |
 | `/usr/bin/env: 'bash\r': No such file or directory` | `entrypoint.sh` 被存成了 CRLF。镜像构建时已用 `sed` 自动修正，若自建镜像请保留该步骤 |
-| `ImportError: cannot import name 'ChatAgent'`（或 `AgentThread`） | MSAF 1.x 的破坏性改名：`ChatAgent`→`Agent`、`AgentThread`→`AgentSession`。网上 AutoGen/SK 教程普遍是旧名（第 13 章） |
-| MSAF 连不上 DeepSeek（`NotFoundError` / 404） | 用了 `OpenAIChatClient`（走 Responses API）。DeepSeek 兼容的是 Chat Completions，必须用 `OpenAIChatCompletionClient`（第 13 章） |
-| `GroupChatBuilder(orchestrator_agent=...)` 报 400 | 该路径要求模型支持 `json_schema` 结构化输出，DeepSeek 不支持。改用 `selection_func` 指定发言顺序（第 13 章） |
-| Handoff 工作流启动即报工具名非法 | Agent `name` 会成为工具名，必须匹配 `^[a-zA-Z0-9_-]+$`，**中文名会失败**；人类可读的部分放 `instructions`/`description`（第 13 章） |
-| MSAF 里 `output_from` 与 `intermediate_output_from` 同时设置即抛异常 | 设计上互斥：要么只要最终产出，要么连中间过程一起要（第 13 章） |
-| 人在环审批通过后报类型错误 | 恢复值不能是字符串，必须构造 `AgentRequestInfoResponse` 对象（第 13 章） |
-| Notebook 里 `asyncio.run()` 报 `RuntimeError: This event loop is already running` | Notebook 已有运行中的事件循环，顶层直接 `await` 即可，不要 `asyncio.run()`（第 13 章） |
 
 ---
 
@@ -623,7 +613,7 @@ python tools/run_notebooks.py --timeout 300
 python tools/run_notebooks.py 03 05 --timeout 300
 ```
 
-`run_notebooks.py` 会逐个报告通过情况，并汇总失败清单。**要求：14/14 全部通过。**
+`run_notebooks.py` 会逐个报告通过情况，并汇总失败清单。**要求：13/13 全部通过。**
 执行结果会就地写回 Notebook，因此学习者打开 `.ipynb` 时直接能看到真实运行输出，无需自己跑一遍即可对照阅读。
 
 未安装本地 Python 环境时，改用容器执行（见 [讲师工作流](#讲师工作流在容器里做回归)）。
