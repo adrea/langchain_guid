@@ -629,3 +629,9 @@ python tools/run_notebooks.py 03 05 --timeout 300
 | `requirements.txt` | 变更后需 `docker compose build --no-cache` 才生效 |
 | `docker-compose*.yml` | 默认配置与开发配置的差异只应是「是否挂载」；`docker-compose.lan.yml` 与开发配置**不可叠加**（挂载等于把宿主机目录的读写权限一并交给所有访问者） |
 | `docker-compose.lan.yml` | 覆盖文件里**不要**写 `ports` —— Compose 合并多文件时序列是**追加**而非替换，会得到两条映射导致端口冲突。绑定网卡的开关走 `HOST_BIND`（已内建在默认配置中） |
+
+## License
+
+- 软件源代码（包括 Python、Shell、Docker 配置及 Notebook 中的代码单元）采用 MIT License，见 [LICENSE](LICENSE)。
+- 本项目原创教程文字、图表及 Notebook Markdown 单元采用 CC BY 4.0，见 [LICENSE-DOCS](LICENSE-DOCS)。
+- 第三方素材、引用内容、依赖项及其商标不在本项目授权范围内，仍受各自权利人许可约束。
